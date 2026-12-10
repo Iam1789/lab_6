@@ -1,0 +1,11 @@
+board_type = "ROC-RK3568-PC"
+fail_regex = [
+  "(?i)\\bpanic(?:ked)?\\b",
+  "(?i)kernel panic",
+  "(?i)login incorrect",
+  "(?i)permission denied",
+]
+shell_check_steps = [
+  { shell_prefix = "axvisor:/$", shell_cmd = "vm console 2", success_regex = ["(?m)login:"], fail_regex = ["(?i)\\bpanic(?:ked)?\\b", "(?i)kernel panic", "(?i)login incorrect", "(?i)permission denied"] },
+]
+timeout = 300

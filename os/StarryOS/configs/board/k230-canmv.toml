@@ -1,0 +1,6 @@
+features = [
+  "legacy-board-init",
+  "k230",
+]
+log = "Info"
+target = "riscv64gc-unknown-none-elf"

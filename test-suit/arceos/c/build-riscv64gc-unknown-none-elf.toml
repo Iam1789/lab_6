@@ -1,0 +1,12 @@
+app-c = "c"
+features = [
+    "alloc",
+    "paging",
+    "fd",
+    "pipe",
+    "epoll",
+    "net",
+    "ax-driver/virtio-net",
+]
+log = "Info"
+max_cpu_num = 4

@@ -1,0 +1,28 @@
+#![no_std]
+
+extern crate alloc;
+extern crate ax_driver as _;
+extern crate somehal;
+
+#[macro_use]
+extern crate ax_plat;
+#[allow(unused_imports)]
+#[macro_use]
+extern crate log;
+
+mod boot;
+mod console;
+mod cpu;
+pub mod drivers;
+mod generic_timer;
+mod init;
+mod irq;
+mod mem;
+mod platform;
+mod power;
+
+pub use boot::{boot_entropy, boot_stack_bounds, bootargs};
+pub use generic_timer::try_init_epoch_offset;
+pub fn ipi_irq() -> ax_plat::irq::IrqId {
+    somehal::irq::ipi_irq()
+}

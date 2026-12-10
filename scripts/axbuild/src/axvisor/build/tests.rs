@@ -1,0 +1,216 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use tempfile::tempdir;
+
+use super::*;
+
+fn workspace() -> WorkspaceContext {
+    WorkspaceContext::discover(None).unwrap()
+}
+
+fn write_board(axvisor_dir: &Path, name: &str, body: &str) -> PathBuf {
+    let path = axvisor_dir
+        .join("configs/board")
+        .join(format!("{name}.toml"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, body).unwrap();
+    path
+}
+
+fn request(path: PathBuf, arch: &str, target: &str) -> ResolvedAxvisorRequest {
+    ResolvedAxvisorRequest {
+        package: AXVISOR_PACKAGE.to_string(),
+        axvisor_dir: path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("os/axvisor")),
+        arch: arch.to_string(),
+        target: target.to_string(),
+        smp: None,
+        debug: false,
+        build_info_path: path,
+        qemu_config: None,
+        uboot_config: None,
+        vmconfigs: vec![],
+    }
+}
+
+#[test]
+fn load_cargo_config_injects_vmconfigs() {
+    let root = tempdir().unwrap();
+    let config_path = root.path().join(".build.toml");
+    let vmconfigs = vec![root.path().join("a.toml"), root.path().join("b.toml")];
+    for vmconfig in &vmconfigs {
+        fs::write(vmconfig, "[kernel]\n").unwrap();
+    }
+    fs::write(
+        &config_path,
+        r#"
+features = ["fs"]
+log = "Info"
+"#,
+    )
+    .unwrap();
+
+    let cargo = load_cargo_config(
+        &ResolvedAxvisorRequest {
+            package: AXVISOR_PACKAGE.to_string(),
+            axvisor_dir: root.path().join("os/axvisor"),
+            arch: "aarch64".to_string(),
+            target: "aarch64-unknown-none-softfloat".to_string(),
+            smp: None,
+            debug: false,
+            build_info_path: config_path,
+            qemu_config: None,
+            uboot_config: None,
+            vmconfigs: vmconfigs.clone(),
+        },
+        &workspace(),
+    )
+    .unwrap();
+
+    assert_eq!(cargo.package, AXVISOR_PACKAGE);
+    assert!(
+        cargo
+            .target
+            .ends_with("scripts/targets/std/pie/aarch64-unknown-linux-musl.json")
+    );
+    assert_eq!(
+        cargo.env.get("AX_ARCH").map(String::as_str),
+        Some("aarch64")
+    );
+    assert_eq!(
+        cargo.env.get("AX_TARGET").map(String::as_str),
+        Some("aarch64-unknown-none-softfloat")
+    );
+    assert_eq!(
+        cargo.env.get("AXVISOR_VM_CONFIGS").map(String::as_str),
+        Some(
+            std::env::join_paths(&vmconfigs)
+                .unwrap()
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+    assert_eq!(
+        cargo
+            .args
+            .windows(2)
+            .find_map(|window| (window[0] == "--bin").then_some(window[1].as_str())),
+        Some("axvisor")
+    );
+}
+
+#[test]
+fn load_cargo_config_rejects_explicit_x86_backend_features() {
+    for feature in ["vmx", "svm"] {
+        let root = tempdir().unwrap();
+        let config_path = root.path().join(format!("build-x86_64-{feature}.toml"));
+        fs::write(
+            &config_path,
+            format!(
+                r#"
+features = ["{feature}"]
+log = "Info"
+"#
+            ),
+        )
+        .unwrap();
+
+        let err = load_cargo_config(
+            &request(config_path, "x86_64", "x86_64-unknown-none"),
+            &workspace(),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("selected from CPU capabilities"));
+        assert!(err.to_string().contains(&format!("`{feature}`")));
+    }
+}
+
+#[test]
+fn load_cargo_config_uses_board_defaults_when_default_file_is_missing() {
+    let root = tempdir().unwrap();
+    let path = root
+        .path()
+        .join("os/axvisor/.build-x86_64-unknown-none.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let board_path = write_board(
+        path.parent().unwrap(),
+        "qemu-x86_64",
+        r#"
+target = "x86_64-unknown-none"
+features = ["fs"]
+log = "Info"
+vm_configs = []
+"#,
+    );
+
+    let cargo = load_cargo_config(
+        &ResolvedAxvisorRequest {
+            package: AXVISOR_PACKAGE.to_string(),
+            axvisor_dir: root.path().join("os/axvisor"),
+            arch: "x86_64".to_string(),
+            target: "x86_64-unknown-none".to_string(),
+            smp: None,
+            debug: false,
+            build_info_path: path.clone(),
+            qemu_config: None,
+            uboot_config: None,
+            vmconfigs: vec![],
+        },
+        &workspace(),
+    )
+    .unwrap();
+
+    assert!(path.exists());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        fs::read_to_string(board_path).unwrap()
+    );
+    assert!(cargo.features.contains(&"fs".to_string()));
+    assert!(!cargo.features.contains(&"vmx".to_string()));
+    assert!(!cargo.features.contains(&"plat-dyn".to_string()));
+    assert!(!cargo.features.contains(&"ax-std/plat-dyn".to_string()));
+    assert!(!cargo.features.contains(&"axvm/plat-dyn".to_string()));
+    assert!(!cargo.features.contains(&"ax-driver/plat-dyn".to_string()));
+    assert!(!cargo.features.contains(&"ax-std/x86-pc".to_string()));
+    assert!(!cargo.features.contains(&"ax-hal/x86-pc".to_string()));
+}
+
+#[test]
+fn load_cargo_config_rejects_direct_axplat_dyn_feature() {
+    let root = tempdir().unwrap();
+    let config_path = root.path().join(".build.toml");
+    fs::write(
+        &config_path,
+        r#"
+features = ["axplat-dyn/efi"]
+log = "Info"
+"#,
+    )
+    .unwrap();
+
+    let err = load_cargo_config(
+        &ResolvedAxvisorRequest {
+            package: AXVISOR_PACKAGE.to_string(),
+            axvisor_dir: root.path().join("os/axvisor"),
+            arch: "loongarch64".to_string(),
+            target: "loongarch64-unknown-none-softfloat".to_string(),
+            smp: None,
+            debug: false,
+            build_info_path: config_path,
+            qemu_config: None,
+            uboot_config: None,
+            vmconfigs: vec![],
+        },
+        &workspace(),
+    )
+    .unwrap_err();
+
+    assert!(err.to_string().contains("dynamic platform features"));
+    assert!(err.to_string().contains("axplat-dyn/efi"));
+}

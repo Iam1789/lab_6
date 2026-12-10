@@ -1,0 +1,13 @@
+board_type = "VisionFive2"
+fail_regex = [
+  "(?i)segmentation fault",
+  "(?i)SIGSEGV",
+  "exit with code: 139",
+  "failed to determine root device from available block devices",
+]
+timeout = 600
+
+[[shell_check_steps]]
+shell_prefix = "root@starry:"
+shell_cmd = "echo STARRY_VISIONFIVE2_SHELL_OK"
+success_regex = ["(?m)^(?:\\x1b\\[[0-9;]*m)*STARRY_VISIONFIVE2_SHELL_OK\\s*$"]
