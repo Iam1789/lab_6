@@ -1068,6 +1068,14 @@ impl AddrSpace {
         &self,
         ranges: &[VirtAddrRange],
     ) -> StarryResult<Vec<(MappingSlotKey, Arc<MappingSlot>, OccupiedPteLeaf)>> {
+        self.materialized_slots_overlapping_with_orphans(ranges, false)
+    }
+
+    fn materialized_slots_overlapping_with_orphans(
+        &self,
+        ranges: &[VirtAddrRange],
+        allow_orphaned_leaves: bool,
+    ) -> StarryResult<Vec<(MappingSlotKey, Arc<MappingSlot>, OccupiedPteLeaf)>> {
         let leaves = self.occupied_pte_leaves_overlapping(ranges)?;
         let mut slots = Vec::new();
         slots
@@ -1078,11 +1086,12 @@ impl AddrSpace {
                 space_id: self.id,
                 va: leaf.range.start,
             };
-            let slot = self
-                .mapping_slots
-                .get(&key)
-                .cloned()
-                .ok_or(StarryError::BadState)?;
+            let Some(slot) = self.mapping_slots.get(&key).cloned() else {
+                if allow_orphaned_leaves {
+                    continue;
+                }
+                return Err(StarryError::BadState);
+            };
             let expected_size = PAGE_SIZE_4K
                 .checked_shl(slot.page_order.get().into())
                 .ok_or(StarryError::BadState)?;
@@ -1100,7 +1109,7 @@ impl AddrSpace {
             .iter()
             .map(|range| self.mapping_slots_overlapping(*range).count())
             .sum::<usize>();
-        if overlapping_slots != slots.len() {
+        if !allow_orphaned_leaves && overlapping_slots != slots.len() {
             return Err(StarryError::BadState);
         }
         Ok(slots)
@@ -2101,7 +2110,14 @@ impl AddrSpace {
     /// mapping replacement starts.  The immutable VMA root is deliberately
     /// not changed here; it remains the publication preimage until commit.
     fn capture_mapping_preimage(&self, range: VirtAddrRange) -> StarryResult<MappingPreimage> {
-        self.capture_mapping_preimage_ranges(&[range])
+        self.capture_mapping_preimage_ranges(&[range], false)
+    }
+
+    fn capture_mapping_preimage_for_unmap(
+        &self,
+        range: VirtAddrRange,
+    ) -> StarryResult<MappingPreimage> {
+        self.capture_mapping_preimage_ranges(&[range], true)
     }
 
     /// Retains one coherent metadata and resident-leaf preimage for several
@@ -2111,6 +2127,7 @@ impl AddrSpace {
     fn capture_mapping_preimage_ranges(
         &self,
         ranges: &[VirtAddrRange],
+        allow_orphaned_leaves: bool,
     ) -> StarryResult<MappingPreimage> {
         for (index, range) in ranges.iter().enumerate() {
             self.validate_region(range.start, range.size())?;
@@ -2121,7 +2138,8 @@ impl AddrSpace {
                 return Err(StarryError::InvalidInput);
             }
         }
-        let resident_slots = self.materialized_slots_overlapping(ranges)?;
+        let resident_slots = self
+            .materialized_slots_overlapping_with_orphans(ranges, allow_orphaned_leaves)?;
         let mut leaves = Vec::new();
         leaves
             .try_reserve(resident_slots.len())
@@ -4621,7 +4639,7 @@ impl AddrSpace {
             };
             mutation.add_tlb_range(tlb_range);
         }
-        let preimage = match self.capture_mapping_preimage(range) {
+        let preimage = match self.capture_mapping_preimage_for_unmap(range) {
             Ok(preimage) => preimage,
             Err(error) => {
                 return self
@@ -5211,7 +5229,7 @@ impl AddrSpace {
             mutation.add_tlb_range(tlb_range);
         }
 
-        let preimage = match self.capture_mapping_preimage_ranges(&rollback_ranges) {
+        let preimage = match self.capture_mapping_preimage_ranges(&rollback_ranges, false) {
             Ok(preimage) => preimage,
             Err(error) => return self.abort_unpublished_huge_splits(splits, error),
         };

@@ -30,7 +30,11 @@ use crate::os::{
     sync::{SleepMutex as Mutex, SleepMutexGuard},
 };
 
-const DISK_PAGE_CACHE_CAP: usize = 512;
+// File-backed mmap faults must be able to populate an executable or shared
+// library before the cache can evict any page through its live mapping
+// endpoint. 512 pages (2 MiB) makes a normal Node executable hit the
+// ResourceBusy retry path after only a small prefix has been faulted in.
+const DISK_PAGE_CACHE_CAP: usize = 16 * 1024;
 const DIRTY_PAGE_BACKGROUND_WATERMARK: usize = DISK_PAGE_CACHE_CAP * 3 / 4;
 #[cfg(feature = "vfs")]
 const DIRTY_PAGE_HARD_WATERMARK: usize = DISK_PAGE_CACHE_CAP * 7 / 8;
