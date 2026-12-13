@@ -53,7 +53,13 @@ impl ImageRegistry {
                 continue;
             }
 
-            let body = fetch_text(client, &current_url).await?;
+            let body = if current_url.contains("://") {
+                fetch_text(client, &current_url).await?
+            } else {
+                tokio::fs::read_to_string(&current_url)
+                    .await
+                    .map_err(|e| anyhow!("Failed to read local registry {current_url}: {e}"))?
+            };
             let raw: RawRegistry = toml::from_str(&body)
                 .map_err(|e| anyhow!("Invalid registry format at {}: {e}", current_url))?;
 
@@ -257,6 +263,23 @@ mod tests {
                     url: "https://example.com/arceos-0.0.1.tar.gz".to_string(),
                 },
             ],
+        }
+    }
+
+    #[tokio::test]
+    async fn local_registry_loads_without_network() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("registry.toml");
+        let expected = registry();
+        std::fs::write(&path, toml::to_string(&expected).unwrap()).unwrap();
+        let loaded =
+            ImageRegistry::fetch_with_includes(&reqwest::Client::new(), path.to_str().unwrap())
+                .await
+                .unwrap();
+        assert_eq!(loaded.images.len(), expected.images.len());
+        for entry in expected.images {
+            let spec = format!("{}:{}", entry.name, entry.version);
+            assert_eq!(loaded.find(ImageSpecRef::parse(&spec)), Some(&entry));
         }
     }
 

@@ -87,7 +87,7 @@ extract_base_rootfs() {
 # to the pre-fetched offline apk cache by unpacking each .apk over the tree.
 install_node() {
     [[ -f /etc/resolv.conf ]] && cp -f /etc/resolv.conf "$staging_root/etc/resolv.conf" || true
-    local repo="https://dl-cdn.alpinelinux.org/alpine"
+    local repo="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
     printf '%s/v3.22/main\n%s/v3.22/community\n' "$repo" "$repo" > "$staging_root/etc/apk/repositories"
     echo "prebuild: apk add nodejs icu-data-full (Node 22 LTS) from Alpine v3.22 via $qemu_runner..."
     if QEMU_LD_PREFIX="$staging_root" \

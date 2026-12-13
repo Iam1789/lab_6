@@ -12,6 +12,7 @@ pub const DEFAULT_REGISTRY_URL: &str =
 pub const IMAGE_CONFIG_FILENAME: &str = ".image.toml";
 const DOWNLOAD_DIR_ENV: &str = "TGOS_IMAGE_DOWNLOAD_DIR";
 const EXTRACT_DIR_ENV: &str = "TGOS_IMAGE_EXTRACT_DIR";
+const REGISTRY_ENV: &str = "TGOS_IMAGE_REGISTRY";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct ImageConfig {
@@ -94,6 +95,16 @@ impl ImageConfig {
             ),
         };
 
+        if let Some(registry) = env_value(REGISTRY_ENV) {
+            config.registry = if registry.starts_with("https://") || registry.starts_with("http://")
+            {
+                registry
+            } else {
+                resolve_path(base_dir, Path::new(&registry))
+                    .to_string_lossy()
+                    .into_owned()
+            };
+        }
         if let Some(download_dir) = env_value(DOWNLOAD_DIR_ENV) {
             config.download_dir = resolve_path(base_dir, Path::new(&download_dir));
         }
@@ -193,6 +204,7 @@ mod tests {
             workspace.path(),
             &workspace.path().join("target"),
             |key| match key {
+                REGISTRY_ENV => Some("ci/registry.toml".to_string()),
                 DOWNLOAD_DIR_ENV => Some("env-downloads".to_string()),
                 EXTRACT_DIR_ENV => Some("env-images".to_string()),
                 _ => None,
@@ -204,5 +216,9 @@ mod tests {
             workspace.path().join("env-downloads")
         );
         assert_eq!(from_env.extract_dir, workspace.path().join("env-images"));
+        assert_eq!(
+            from_env.registry,
+            workspace.path().join("ci/registry.toml").to_string_lossy()
+        );
     }
 }
