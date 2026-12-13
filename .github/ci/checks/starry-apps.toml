@@ -12,7 +12,7 @@ command = '''
 cargo fmt -p starry-kernel -- --check
 export TGOS_IMAGE_REGISTRY="$PWD/.github/ci/images/node-x86_64.toml"
 export TGOS_IMAGE_DOWNLOAD_DIR=/tmp/tgosimages
-export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/alpine}"
+export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
 cargo xtask starry app qemu -t node-lang --arch x86_64
 '''
 
