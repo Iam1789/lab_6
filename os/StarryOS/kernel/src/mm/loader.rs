@@ -196,20 +196,28 @@ fn app_stack_region(args: &[String], envs: &[String], auxv: &[AuxEntry], sp: usi
     };
 
     let random_str_pos = push(b"0123456789abcdef");
-    let envs_slice: Vec<_> = envs
+    // `push` prepends, so iterate in reverse to leave the strings in ascending
+    // address order (`argv[0]` lowest). Linux guarantees that order and libuv
+    // derives the writable process-title length from it; reversing only the
+    // visit order would also reverse the pointer arrays, so restore them.
+    let mut envs_slice: Vec<_> = envs
         .iter()
+        .rev()
         .map(|env| {
             push(b"\0");
             push(env.as_bytes())
         })
         .collect();
-    let argv_slice: Vec<_> = args
+    envs_slice.reverse();
+    let mut argv_slice: Vec<_> = args
         .iter()
+        .rev()
         .map(|arg| {
             push(b"\0");
             push(arg.as_bytes())
         })
         .collect();
+    argv_slice.reverse();
     let padding_null = "\0".repeat(size_of::<usize>());
     let sp = push(padding_null.as_bytes());
 
