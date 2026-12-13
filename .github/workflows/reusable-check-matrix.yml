@@ -135,6 +135,9 @@ jobs:
           chmod +x "${xtask_path}"
           test -x "${xtask_path}"
 
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+
       - name: Show Rust version
         run: rustc --version
 
