@@ -57,8 +57,6 @@ jobs:
           github.event.pull_request.head.repo.full_name != github.repository &&
           'ubuntu-latest' || matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
-    env:
-      RUSTUP_AUTO_INSTALL: "1"
     container:
       image: ${{ matrix.container_image }}
       credentials:
@@ -119,6 +117,16 @@ jobs:
           shared-key: ${{ matrix.cache_key }}
           save-if: ${{ inputs.save_cache }}
 
+      - name: Restore Node smoke images and firmware
+        id: node_smoke_cache
+        if: matrix.id == 'starry-app-smoke-x86-64'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/tgosimages
+            /tmp/ostool/ovmf
+          key: node-smoke-images-${{ runner.os }}-${{ hashFiles('.github/ci/images/node-x86_64.toml', 'Cargo.lock') }}
+
       - name: Download tg-xtask binary artifact
         if: matrix.download_xtask_bin_artifact
         uses: actions/download-artifact@v8
@@ -146,6 +154,7 @@ jobs:
       - name: Run command
         env:
           STARRY_APK_REGION: ${{ matrix.apk_region }}
+          NODE_APK_MIRROR: ${{ vars.NODE_APK_MIRROR }}
           SINCE_REF: ${{ inputs.since_ref }}
           CLAW_API_KEY: ${{ secrets.CLAW_API_KEY }}
           STARRY_WIFI_SSID: ${{ matrix.wifi_secrets && secrets.STARRY_WIFI_SSID || '' }}
@@ -187,6 +196,15 @@ jobs:
             sed 's/^/+ /' "${command_file}"
             exit "${status}"
           fi
+
+      - name: Save Node smoke images and firmware
+        if: ${{ !cancelled() && matrix.id == 'starry-app-smoke-x86-64' && inputs.save_cache && steps.node_smoke_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /tmp/tgosimages
+            /tmp/ostool/ovmf
+          key: node-smoke-images-${{ runner.os }}-${{ hashFiles('.github/ci/images/node-x86_64.toml', 'Cargo.lock') }}
 
       - name: Render performance report
         if: success() && matrix.performance_report

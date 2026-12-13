@@ -2,13 +2,10 @@ name: CI
 
 on:
   push:
+    # Push CI is intentionally limited to the Starry Apps Node/ZCode smoke.
+    # Keep the full matrix on workflow_dispatch and pull_request.
     paths-ignore:
-      - "**/*.md"
-      - "**/*.rst"
-      - "**/*.adoc"
-      - "docs/**"
-      - "**/docs/**"
-      - "**/doc/**"
+      - "**"
   pull_request:
     paths:
       - ".cargo/**"
