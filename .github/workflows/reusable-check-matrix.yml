@@ -57,6 +57,8 @@ jobs:
           github.event.pull_request.head.repo.full_name != github.repository &&
           'ubuntu-latest' || matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout_minutes }}
+    env:
+      RUSTUP_AUTO_INSTALL: "1"
     container:
       image: ${{ matrix.container_image }}
       credentials:
