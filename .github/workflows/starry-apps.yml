@@ -1,9 +1,24 @@
-name: Starry Apps
+name: ZCode
 
 on:
   push:
     branches:
       - main
+    paths:
+      - "os/StarryOS/**"
+      - "fs/**"
+      - "memory/**"
+      - "apps/starry/node-lang/**"
+      - "apps/starry/zcode-lang/**"
+      - "scripts/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/ci/**"
+      - ".github/workflows/starry-apps.yml"
+      - ".github/workflows/reusable-check-matrix.yml"
+  pull_request:
     paths:
       - "os/StarryOS/**"
       - "fs/**"
@@ -28,12 +43,12 @@ env:
   CARGO_TERM_COLOR: always
 
 concurrency:
-  group: starry-apps-${{ github.ref }}
+  group: zcode-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   plan:
-    name: Plan Starry Apps
+    name: Plan ZCode checks
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.starry_apps_matrix }}
@@ -57,7 +72,7 @@ jobs:
           python3 scripts/test/ci_plan.py "${args[@]}"
 
   checks:
-    name: Starry Apps
+    name: ZCode
     needs: plan
     uses: ./.github/workflows/reusable-check-matrix.yml
     with:

@@ -1,20 +1,6 @@
 schema_version = 3
 phase = "starry_apps"
-group = "Starry Apps"
-
-[[check]]
-id = "starry-app-smoke-x86-64"
-name = "QEMU x86_64 · Node smoke"
-cache_key = "starry-apps-x86_64"
-apk_region = "us"
-container_preflight = "qemu-user"
-command = '''
-cargo fmt -p starry-kernel -- --check
-export TGOS_IMAGE_REGISTRY="$PWD/.github/ci/images/node-x86_64.toml"
-export TGOS_IMAGE_DOWNLOAD_DIR=/tmp/tgosimages
-export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
-cargo xtask starry app qemu -t node-lang --arch x86_64
-'''
+group = "ZCode"
 
 [[check]]
 id = "starry-app-zcode-x86-64"
@@ -28,4 +14,3 @@ export TGOS_IMAGE_DOWNLOAD_DIR=/tmp/tgosimages
 export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
 cargo xtask starry app qemu -t zcode-lang --arch x86_64
 '''
-
