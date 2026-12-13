@@ -739,10 +739,18 @@ def _normalize_check(check: dict[str, Any], context: PlanContext) -> dict[str, A
     }
 
 
+CANONICAL_CONTAINER_REPOSITORY = "rcore-os/tgoskits"
+
+
 def _container_image(environment: str, repository: str) -> str:
     repository = repository.lower()
     if environment == "host":
         return ""
+    # Forks do not publish their own container images, so container-based jobs
+    # must use the canonical public images instead of deriving a missing
+    # `<fork>-container` reference.
+    if repository != CANONICAL_CONTAINER_REPOSITORY:
+        repository = CANONICAL_CONTAINER_REPOSITORY
     if environment == "base":
         return f"ghcr.io/{repository}-container:latest"
     if environment == "axvisor-lvz":
