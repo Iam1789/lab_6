@@ -9,6 +9,7 @@ on:
       - "fs/**"
       - "memory/**"
       - "apps/starry/node-lang/**"
+      - "apps/starry/zcode-lang/**"
       - "scripts/**"
       - "xtask/**"
       - "Cargo.toml"
@@ -63,3 +64,6 @@ jobs:
       matrix_json: ${{ needs.plan.outputs.matrix }}
       fail_fast: false
       save_cache: true
+    secrets:
+      # Feeds the DeepSeek personal provider baked into the ZCode smoke image.
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}

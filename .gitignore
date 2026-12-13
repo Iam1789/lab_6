@@ -46,6 +46,8 @@ __pycache__/
 .axconfig*
 *.img
 /tmp/*
+# Offline package/bundle caches used by apps/starry/*/prebuild.sh
+/download/
 *.vi
 
 .arceos*

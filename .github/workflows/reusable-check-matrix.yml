@@ -39,6 +39,8 @@ on:
         required: false
       STARRY_WIFI_PASSWORD:
         required: false
+      DEEPSEEK_API_KEY:
+        required: false
 
 jobs:
   run:
@@ -119,7 +121,7 @@ jobs:
 
       - name: Restore Node smoke images and firmware
         id: node_smoke_cache
-        if: matrix.id == 'starry-app-smoke-x86-64'
+        if: startsWith(matrix.cache_key, 'starry-apps')
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -155,6 +157,7 @@ jobs:
         env:
           STARRY_APK_REGION: ${{ matrix.apk_region }}
           NODE_APK_MIRROR: ${{ vars.NODE_APK_MIRROR }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           SINCE_REF: ${{ inputs.since_ref }}
           CLAW_API_KEY: ${{ secrets.CLAW_API_KEY }}
           STARRY_WIFI_SSID: ${{ matrix.wifi_secrets && secrets.STARRY_WIFI_SSID || '' }}
@@ -198,7 +201,7 @@ jobs:
           fi
 
       - name: Save Node smoke images and firmware
-        if: ${{ !cancelled() && matrix.id == 'starry-app-smoke-x86-64' && inputs.save_cache && steps.node_smoke_cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && startsWith(matrix.cache_key, 'starry-apps') && inputs.save_cache && steps.node_smoke_cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |

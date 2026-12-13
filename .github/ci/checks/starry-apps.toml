@@ -16,3 +16,16 @@ export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine
 cargo xtask starry app qemu -t node-lang --arch x86_64
 '''
 
+[[check]]
+id = "starry-app-zcode-x86-64"
+name = "QEMU x86_64 · ZCode agent smoke"
+cache_key = "starry-apps-zcode-x86_64"
+apk_region = "us"
+container_preflight = "qemu-user"
+command = '''
+export TGOS_IMAGE_REGISTRY="$PWD/.github/ci/images/node-x86_64.toml"
+export TGOS_IMAGE_DOWNLOAD_DIR=/tmp/tgosimages
+export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}"
+cargo xtask starry app qemu -t zcode-lang --arch x86_64
+'''
+

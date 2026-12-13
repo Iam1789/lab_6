@@ -32,6 +32,7 @@ apps/starry/java-lang
 apps/starry/java-web
 apps/starry/llvm22
 apps/starry/node-lang
+apps/starry/zcode-lang
 apps/starry/node-lib
 apps/starry/node-web
 apps/starry/k230-kpu-nncase
