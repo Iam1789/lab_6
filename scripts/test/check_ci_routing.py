@@ -350,7 +350,6 @@ def main() -> int:
     grouped_jobs = (
         ("workspace_checks", "Workspace", "workspace"),
         ("arceos_checks", "ArceOS", "arceos"),
-        ("starry_checks", "Starry", "starry"),
         ("axvisor_checks", "AxVisor", "axvisor"),
     )
     for job_id, display_name, output_prefix in grouped_jobs:

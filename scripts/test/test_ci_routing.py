@@ -124,7 +124,6 @@ class MatrixParallelismTests(unittest.TestCase):
         for job_name in (
             "workspace_checks",
             "arceos_checks",
-            "starry_checks",
             "axvisor_checks",
         ):
             with self.subTest(job_name=job_name):

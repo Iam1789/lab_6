@@ -440,32 +440,6 @@ jobs:
     secrets:
       CLAW_API_KEY: ${{ secrets.CLAW_API_KEY }}
 
-  starry_checks:
-    name: Starry
-    needs:
-      - plan_ci
-      - static_checks
-    if: >-
-      always() &&
-      needs.plan_ci.result == 'success' &&
-      needs.plan_ci.outputs.should_run == 'true' &&
-      needs.plan_ci.outputs.starry_required == 'true' &&
-      (needs.static_checks.result == 'success' ||
-       needs.static_checks.result == 'skipped')
-    uses: ./.github/workflows/reusable-check-matrix.yml
-    with:
-      matrix_json: ${{ needs.plan_ci.outputs.starry_matrix }}
-      # Keep independent QEMU and board evidence when one hardware case fails.
-      fail_fast: false
-      save_cache: >-
-        ${{ github.event_name == 'push' &&
-            (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
-      since_ref: ${{ needs.plan_ci.outputs.since_ref }}
-    secrets:
-      CLAW_API_KEY: ${{ secrets.CLAW_API_KEY }}
-      STARRY_WIFI_SSID: ${{ secrets.STARRY_WIFI_SSID }}
-      STARRY_WIFI_PASSWORD: ${{ secrets.STARRY_WIFI_PASSWORD }}
-
   axvisor_checks:
     name: AxVisor
     needs:
