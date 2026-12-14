@@ -2,6 +2,11 @@ args = [
     "-nographic",
     "-m",
     "2G",
+    # The TUI renderer reaches libc through koffi's FFI trampolines, which are
+    # built for baseline x86-64-v2+: QEMU's default `qemu64` model traps on them
+    # with SIGILL. `max` also matches what the interactive UI needs.
+    "-cpu",
+    "max",
     "-device",
     "nvme,drive=disk0,serial=tgoskits,max_ioqpairs=64,msix_qsize=65",
     "-drive",

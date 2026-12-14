@@ -27,6 +27,30 @@ esac
 # Informational only: doctor inspects the host wiring and is not the gate.
 /usr/bin/zcode doctor --json > /tmp/zcode_doctor.json 2>&1 || true
 
+# The interactive TUI is a separate payload (@zcode/tui + a Zig renderer built
+# for musl). Importing it pulls in opentui -> koffi -> libopentui.so, so this
+# single check covers the module graph, the FFI trampolines and the shared
+# object, without having to boot the full-screen renderer.
+if [ -f /usr/bin/node_modules/@zcode/tui/dist/index.js ] && \
+   [ -f /usr/bin/node_modules/@mbears/opentui-core-linux-x64/libopentui.so ]; then
+    tui_log="$(timeout 300 /usr/bin/node --input-type=module -e \
+        "const m = await import('/usr/bin/node_modules/@zcode/tui/dist/index.js'); console.log('TUI_RUNTIME_OK', typeof m.runTui)" 2>&1)"
+    tui_rc=$?
+    printf '%s\n' "$tui_log" | tail -n 5
+    if [ "$tui_rc" -ne 0 ] || ! printf '%s\n' "$tui_log" | grep -q 'TUI_RUNTIME_OK function'; then
+        echo "ZCODELANG: TUI runtime failed to load (rc=$tui_rc)"
+        echo "TEST FAILED"
+        exit 1
+    fi
+    echo "ZCODELANG: TUI runtime loaded (opentui + koffi + musl libopentui.so)"
+else
+    echo "ZCODELANG: TUI runtime not present in this build; skipping the TUI check"
+fi
+
+if [ ! -f /etc/terminfo/x/xterm-256color ]; then
+    echo "ZCODELANG: note: /etc/terminfo/x/xterm-256color is missing"
+fi
+
 if [ ! -f /root/.zcode/v2/provider_config.json ]; then
     echo "ZCODELANG: no personal provider config on this build; model turn skipped"
     echo "TEST PASSED"
