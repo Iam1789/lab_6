@@ -2237,6 +2237,27 @@ fn builder(fs: Arc<SimpleFs>, view: PidView) -> DirMaker {
                 );
                 SimpleDir::new_maker(fs.clone(), Arc::new(mqueue))
             });
+            // /proc/sys/fs/inotify/{max_user_watches,max_user_instances,
+            // max_queued_events} — Linux fs/notify/inotify/inotify_user.c
+            // tunables. Chromium and Electron read max_user_watches while
+            // sizing their recursive file watchers and log a hard error when
+            // the node is missing (base/files/file_path_watcher_inotify.cc).
+            fs_sys.add("inotify", {
+                let mut inotify = DirMapping::new();
+                inotify.add(
+                    "max_user_watches",
+                    unsupported_limit_sysctl_file(&fs, "65536\n"),
+                );
+                inotify.add(
+                    "max_user_instances",
+                    unsupported_limit_sysctl_file(&fs, "128\n"),
+                );
+                inotify.add(
+                    "max_queued_events",
+                    unsupported_limit_sysctl_file(&fs, "16384\n"),
+                );
+                SimpleDir::new_maker(fs.clone(), Arc::new(inotify))
+            });
             SimpleDir::new_maker(fs.clone(), Arc::new(fs_sys))
         });
 
