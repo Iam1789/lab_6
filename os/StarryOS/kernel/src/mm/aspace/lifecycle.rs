@@ -22,6 +22,7 @@ use core::{
 use ax_memory_addr::{PhysAddr, VirtAddr};
 use ax_runtime::hal::trap::PageFaultFlags;
 
+use super::backend::FaultPteSnapshot;
 use super::{AddrSpace, FaultResult, PageFaultApplyOutcome, TransparentHugePageMode};
 use crate::sync::{IrqMutex, Mutex};
 
@@ -932,8 +933,57 @@ impl MmPin {
         // Allocation, file I/O and page-cache reservation happen with no
         // address-space metadata lock held. The apply phase below rechecks the
         // exact VMA epoch and PTE preimage before publishing anything.
+        //
+        // That window also allows another thread of this MM to invalidate the
+        // mapping the plan sampled: `MADV_DONTNEED` (`discard_range`) clears
+        // the PTE and retires its owner.  Preparation then notices the COW
+        // page object is gone and reports a retryable error; the fault must
+        // re-plan from the live page table instead of being delivered to the
+        // process.  A file-backed eviction conflict keeps its own retry
+        // semantics.
+        let plan_snapshot = (
+            plan.base_epoch,
+            plan.range,
+            plan.preimage,
+            plan.vaddr,
+            plan.vma_flags,
+            plan.operation.mapping_id(),
+            plan.operation.is_file_backed(),
+        );
         let prepared = match AddrSpace::prepare_page_fault(plan) {
             Ok(prepared) => prepared,
+            Err(FaultResult::Retry) => {
+                let (
+                    base_epoch,
+                    range,
+                    preimage,
+                    plan_vaddr,
+                    vma_flags,
+                    mapping_id,
+                    file_backed,
+                ) = plan_snapshot;
+                if file_backed {
+                    return FaultResult::Retry;
+                }
+                let aspace = self.0.aspace.lock();
+                let epoch_now = aspace.vm_epoch();
+                let pte_match = preimage.matches(range.start, &aspace.pt);
+                let vma_match = aspace.vma_root.lookup_entry(plan_vaddr).is_some_and(|entry| {
+                    entry.snapshot().rights == vma_flags
+                        && entry.snapshot().range.contains_range(range)
+                        && entry.operation().mapping_id() == mapping_id
+                });
+                let plan_is_current = epoch_now == base_epoch && pte_match && vma_match;
+                drop(aspace);
+                // A stale plan is simply retried.  A still-current plan that
+                // the COW backend refused to prepare for an already-mapped
+                // leaf is an invariant break, so keep the original fatal
+                // fault classification; a fresh-install plan keeps retrying.
+                if plan_is_current && preimage != FaultPteSnapshot::NotMapped {
+                    return FaultResult::Unmapped;
+                }
+                return FaultResult::Retry;
+            }
             Err(result) => return result,
         };
         let mut attempt = prepared.into_apply_attempt();

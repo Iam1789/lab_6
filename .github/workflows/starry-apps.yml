@@ -34,6 +34,11 @@ on:
       - ".github/workflows/starry-apps.yml"
       - ".github/workflows/reusable-check-matrix.yml"
   workflow_dispatch:
+    inputs:
+      zcode_gui:
+        description: "Also run the x86_64 ZCode GUI smoke (weston + Electron); needs the prebuilt GUI guest rootfs"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,6 +65,7 @@ jobs:
         id: matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
+          ZCODE_GUI_INPUT: ${{ github.event.inputs.zcode_gui }}
         run: |
           set -euo pipefail
           args=(
@@ -69,6 +75,9 @@ jobs:
             --event-name "$EVENT_NAME"
             --output-file "$GITHUB_OUTPUT"
           )
+          if [ "${ZCODE_GUI_INPUT:-false}" = "true" ]; then
+            args+=(--boolean-input zcode_gui)
+          fi
           python3 scripts/test/ci_plan.py "${args[@]}"
 
   checks:

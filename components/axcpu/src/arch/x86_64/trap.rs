@@ -201,7 +201,12 @@ pub(super) fn err_code_to_flags(err_code: u64) -> Result<PageFaultFlags, u64> {
     let reserved_bits = (PageFaultErrorCode::CAUSED_BY_WRITE
         | PageFaultErrorCode::USER_MODE
         | PageFaultErrorCode::INSTRUCTION_FETCH
-        | PageFaultErrorCode::PROTECTION_VIOLATION)
+        | PageFaultErrorCode::PROTECTION_VIOLATION
+        // `PK` (bit 5) is a normal fault cause once CR4.PKE is set: a
+        // protection-key violation reports the same way as an ordinary
+        // permission failure, so it must reach the page-fault handler rather
+        // than the "invalid error code" panic.
+        | PageFaultErrorCode::PROTECTION_KEY)
         .complement();
     if code.intersects(reserved_bits) {
         Err(err_code)
@@ -217,6 +222,12 @@ pub(super) fn err_code_to_flags(err_code: u64) -> Result<PageFaultFlags, u64> {
         }
         if code.contains(PageFaultErrorCode::INSTRUCTION_FETCH) {
             flags |= PageFaultFlags::EXECUTE;
+        }
+        if code.contains(PageFaultErrorCode::PROTECTION_KEY) {
+            // The page is present and the VMA allows the access; only the
+            // thread's PKRU denies it. Keep this bit so the userspace fault
+            // path can turn it into SIGSEGV instead of retrying forever.
+            flags |= PageFaultFlags::PROTECTION_KEY;
         }
         Ok(flags)
     }

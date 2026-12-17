@@ -31,7 +31,7 @@ use super::{
     FaultFallback, FaultMaterialization, FaultPteSnapshot, MappingExecution, MappingFileInfo,
     MappingMutationContext, MappingOperation, PopulateRequest, PreparedPteOwner,
     ProviderPublication, PteMaterialization, RssKind, alloc_frame, collect_occupied_leaves,
-    occupied_leaf_ranges, pages_in, rollback_live_mapped_pages, validate_occupied_leaf_range,
+    pages_in, rollback_live_mapped_pages, validate_occupied_leaf_range,
 };
 use crate::{StarryError, StarryResult, sync::IrqMutex};
 
@@ -1154,9 +1154,17 @@ impl CowBackend {
         leaf_size: usize,
         vma_flags: MappingFlags,
     ) -> StarryResult<PreparedPteOwner> {
+        // The PTE snapshot in the fault plan still names a frame the COW
+        // index has since retired (for example a concurrent `MADV_DONTNEED`
+        // discard cleared the PTE and detached its owner after
+        // `plan_page_fault` sampled the mapping).  That plan is stale rather
+        // than the address invalid: report a retryable condition so the fault
+        // re-plans from the live page table.  The fault path re-validates the
+        // plan epoch before it acts on a retry, so a genuinely corrupt mapping
+        // is still rejected.
         let page = self
             .page_object_for_frame(paddr)
-            .ok_or(StarryError::BadAddress)?;
+            .ok_or(StarryError::ResourceBusy)?;
         if page.mapping_refs() == 0 {
             return Err(StarryError::BadState);
         }
@@ -1204,21 +1212,21 @@ impl CowBackend {
 
     /// Unmap one resident page. MappingSlot owns resident classification; the
     /// backend only retires the registry reference after the PTE is cleared.
+    ///
+    /// `expected_frame` and `expected_size` come from the caller's occupied-leaf
+    /// walk rather than from `PageTable::query`.  `mprotect(PROT_NONE)` keeps a
+    /// leaf's frame ownership (`MappingSlot`) while clearing its access bits,
+    /// so `query` reports `NotMapped` for a leaf that is still live.  Skipping
+    /// such a leaf would detach its slot while leaving the PTE in place, and
+    /// the next `mprotect` on the VMA would re-present it on a released frame.
     fn unmap_page(
         &self,
         addr: VirtAddr,
+        expected_frame: PhysAddr,
+        expected_size: usize,
         context: &mut super::MappingMutationContext,
         pt: &mut PageTable,
     ) -> StarryResult {
-        // Inspect the occupied leaf before changing it.  Calling
-        // `unmap_page` first and checking its size afterwards could silently
-        // remove a huge mapping when a stale backend descriptor disagreed
-        // with the materialized page table.
-        let (expected_frame, _expected_flags, expected_size) = match pt.query(addr) {
-            Ok(mapping) => mapping,
-            Err(PagingError::NotMapped) => return Ok(()),
-            Err(error) => return Err(error.into()),
-        };
         if expected_size < PAGE_SIZE_4K || !expected_size.is_power_of_two() {
             return Err(StarryError::BadState);
         }
@@ -1476,8 +1484,11 @@ impl MappingExecution for CowBackend {
         pt: &mut PageTable,
     ) -> StarryResult {
         debug!("Cow::unmap: {range:?}");
-        for (leaf_start, _) in occupied_leaf_ranges(range, pt)? {
-            self.unmap_page(leaf_start, context, pt)?;
+        let leaves = collect_occupied_leaves(range, pt, |vaddr, page_size, paddr, _present| {
+            (vaddr, page_size, paddr)
+        })?;
+        for (leaf_start, leaf_size, leaf_paddr) in leaves {
+            self.unmap_page(leaf_start, leaf_paddr, leaf_size, context, pt)?;
         }
         Ok(())
     }
@@ -3445,6 +3456,69 @@ fn stale_prepared_fault_cannot_reinstall_unmapped_page_for_test() -> bool {
 }
 
 #[cfg(all(test, axtest))]
+fn discard_clears_retained_prot_none_leaf_for_test() -> bool {
+    let start = VirtAddr::from(0x7980_0000);
+    let flags = MappingFlags::READ | MappingFlags::WRITE | MappingFlags::USER;
+    let Ok(mut aspace) = AddrSpace::new_empty(start, PAGE_SIZE_4K) else {
+        return false;
+    };
+    if aspace
+        .map(
+            start,
+            PAGE_SIZE_4K,
+            flags,
+            false,
+            MappingOperation::new_alloc(start, PAGE_SIZE_4K, "[prot-none-discard-test]"),
+        )
+        .is_err()
+    {
+        return false;
+    }
+    // Materialize the leaf through a normal COW fault.
+    if !matches!(
+        aspace.handle_page_fault_result(
+            start,
+            ax_runtime::hal::trap::PageFaultFlags::READ | ax_runtime::hal::trap::PageFaultFlags::USER,
+        ),
+        super::super::FaultResult::Handled
+    ) {
+        return false;
+    }
+    // `mprotect(PROT_NONE)` retains the leaf: it still owns its frame through
+    // the MappingSlot, but the descriptor loses PRESENT, so `query` reports
+    // `NotMapped` while the leaf stays occupied.
+    if aspace
+        .protect_with_reported_flags(start, PAGE_SIZE_4K, MappingFlags::empty(), MappingFlags::empty())
+        .is_err()
+    {
+        return false;
+    }
+    let retained = aspace
+        .pt
+        .walk_occupied_range(start, start + PAGE_SIZE_4K)
+        .next()
+        .is_some()
+        && matches!(aspace.pt.query(start), Err(PagingError::NotMapped));
+
+    // Discarding the mapping must clear that retained leaf instead of leaving
+    // it behind while `detach_mapping_slots` releases its frame owner.  A
+    // surviving orphan leaf would be re-presented by the next `mprotect` and
+    // point at a released frame.
+    let discarded = aspace.discard_range(start, PAGE_SIZE_4K).is_ok();
+    let cleared = aspace
+        .pt
+        .walk_occupied_range(start, start + PAGE_SIZE_4K)
+        .next()
+        .is_none()
+        && aspace.mapping_slots.is_empty();
+    let reprotected = aspace
+        .protect_with_reported_flags(start, PAGE_SIZE_4K, flags, flags)
+        .is_ok()
+        && matches!(aspace.pt.query(start), Err(PagingError::NotMapped));
+    retained && discarded && cleared && reprotected && aspace.reset_uninstalled_for_loader().is_ok()
+}
+
+#[cfg(all(test, axtest))]
 fn sparse_mapping_mutations_walk_only_occupied_leaves_for_test() -> bool {
     const SPARSE_SIZE: usize = 1usize << 38;
 
@@ -3617,6 +3691,12 @@ mod tests {
     #[axtest::axtest]
     fn stale_prepared_fault_cannot_reinstall_unmapped_page() {
         assert!(super::stale_prepared_fault_cannot_reinstall_unmapped_page_for_test());
+    }
+
+    #[cfg(all(test, axtest))]
+    #[axtest::axtest]
+    fn discard_clears_retained_prot_none_leaf() {
+        assert!(super::discard_clears_retained_prot_none_leaf_for_test());
     }
 
     #[cfg(all(test, axtest))]

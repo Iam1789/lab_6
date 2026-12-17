@@ -167,6 +167,49 @@ pub fn halt() {
     wait_for_irqs(); // should never return
 }
 
+/// Reads the protection-key rights word (`PKRU`).
+///
+/// Only valid once `CR4.PKE` is set; the kernel enables it during boot when
+/// the CPU reports the feature. Only the user-context save/restore code in
+/// `uspace` uses it, so it follows that module's feature gate.
+#[cfg(feature = "uspace")]
+#[inline]
+pub fn read_pkru() -> u32 {
+    let (eax, edx): (u32, u32);
+    unsafe {
+        // SAFETY: RDPKRU is unprivileged and only reads the current PKRU.
+        // `ECX` must be 0, and the instruction ignores `EDX`/`EAX`.
+        asm!(
+            "xor ecx, ecx",
+            "rdpkru",
+            out("eax") eax,
+            out("edx") edx,
+            options(nostack, preserves_flags),
+        );
+    }
+    let _ = edx;
+    eax
+}
+
+/// Writes the protection-key rights word (`PKRU`).
+///
+/// `WRPKRU` requires `EAX` to hold the value and `ECX`/`EDX` to be zero.
+#[cfg(feature = "uspace")]
+#[inline]
+pub fn write_pkru(pkru: u32) {
+    unsafe {
+        // SAFETY: WRPKRU is unprivileged; it only updates the calling
+        // thread's PKRU and has no memory side effect beyond permission checks.
+        asm!(
+            "xor ecx, ecx",
+            "xor edx, edx",
+            "wrpkru",
+            in("eax") pkru,
+            options(nostack, preserves_flags),
+        );
+    }
+}
+
 /// Reads the current page table root register for user space (`CR3`).
 ///
 /// x86_64 does not have a separate page table root register for user and

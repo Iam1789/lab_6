@@ -12,5 +12,11 @@ bitflags::bitflags! {
         const EXECUTE = 1 << 2;
         /// The fault came from a less-privileged user context.
         const USER = 1 << 3;
+        /// The fault was a protection-key violation (`PKRU` denied the key).
+        ///
+        /// The page itself is mapped and satisfies the VMA's permissions, so
+        /// the address-space fault path cannot resolve it; it must reach the
+        /// task as `SIGSEGV` instead of being retried.
+        const PROTECTION_KEY = 1 << 4;
     }
 }

@@ -60,6 +60,16 @@ pub fn init_local() {
     unsafe {
         ax_cpu::boot::enable_execute_disable();
         ax_cpu::boot::enable_xsave_features();
+        // V8 15.x (Chromium 152) executes `WRPKRU`/`RDPKRU` from ring 3 during
+        // PartitionAlloc setup and takes `#UD` when CR4.PKE is clear, which
+        // kills every Chromium helper process with SIGILL during bootstrap.
+        // No protection key is ever installed by the kernel, so every key
+        // stays at the default 0 and grants full access.
+        ax_cpu::boot::enable_protection_keys();
+        // The same generation also issues `RDGSBASE`/`RDFSBASE` from ring 3
+        // (and Go does too), which fault when CR4.FSGSBASE is clear. The
+        // kernel writes its per-thread bases with WRMSR, unaffected either way.
+        ax_cpu::boot::enable_fsgsbase();
     }
     init_tsc_freq();
     validate_local_tsc();

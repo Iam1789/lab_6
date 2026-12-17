@@ -90,6 +90,55 @@ pub unsafe fn configure_paging() {
     }
 }
 
+/// Enables `CR4.PKE` (memory protection keys) when the CPU supports it.
+///
+/// Ring-3 code written for a modern allocator (V8 15.x / Chromium 152's
+/// PartitionAlloc) executes `WRPKRU`/`RDPKRU` unconditionally: when
+/// `CR4.PKE` is clear those instructions take `#UD`, which reaches the
+/// process as `SIGILL` and kills every helper process during bootstrap.
+/// The kernel never installs a PKRU value or a protection key, so enabling
+/// the bit only lets the instructions execute; the keys all stay the
+/// default `0` and grant full access.
+///
+/// # Safety
+/// Execute at CPL0 during boot, before any task runs.
+pub unsafe fn enable_protection_keys() {
+    use x86::controlregs::{self, Cr4};
+    let Some(features) = x86::cpuid::CpuId::new().get_extended_feature_info() else {
+        return;
+    };
+    if !features.has_pku() {
+        return;
+    }
+    // SAFETY: CPUID confirmed PKU; boot is single-threaded at CPL0.
+    unsafe {
+        controlregs::cr4_write(controlregs::cr4() | Cr4::CR4_ENABLE_PROTECTION_KEY);
+    }
+}
+
+/// Enables `CR4.FSGSBASE` when the CPU supports it.
+///
+/// Ring-3 `RDGSBASE`/`RDFSBASE` (used by V8's stack guards and by Go) fault
+/// with `#UD` when the bit is clear. The kernel's own per-thread FS/GS bases
+/// are written with `WRMSR IA32_FS_BASE`, which is unaffected by the bit, so
+/// enabling it only removes a guest-visible restriction.
+///
+/// # Safety
+/// Execute at CPL0 during boot, before any task runs.
+pub unsafe fn enable_fsgsbase() {
+    use x86::controlregs::{self, Cr4};
+    let Some(features) = x86::cpuid::CpuId::new().get_extended_feature_info() else {
+        return;
+    };
+    if !features.has_fsgsbase() {
+        return;
+    }
+    // SAFETY: CPUID confirmed FSGSBASE; boot is single-threaded at CPL0.
+    unsafe {
+        controlregs::cr4_write(controlregs::cr4() | Cr4::CR4_ENABLE_FSGSBASE);
+    }
+}
+
 /// Enables supported x87, SSE and AVX components in the boot XCR0 policy.
 ///
 /// # Safety

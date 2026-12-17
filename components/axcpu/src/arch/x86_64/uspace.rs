@@ -8,7 +8,7 @@ use core::{
 use ax_memory_addr::VirtAddr;
 use x86_64::{
     registers::{
-        control::{Cr2, Cr4, Cr4Flags},
+        control::Cr2,
         model_specific::{Efer, EferFlags, LStar, SFMask, Star},
         rflags::RFlags,
     },
@@ -36,8 +36,15 @@ pub struct UserContext {
     pub gs_base: u64,
     /// Kernel continuation stack saved while this context executes in ring 3.
     kernel_stack_pointer: u64,
+    /// User-owned protection-key rights (`PKRU`).
+    ///
+    /// `PKRU` is per-thread but the kernel runs with whatever value the
+    /// interrupted task left behind; a key that denies user access would also
+    /// deny the kernel's own copies into that page. The entry path therefore
+    /// zeroes it and this image carries the value to put back on return.
+    pkru: u32,
     /// Explicitly initializes the tail bytes required by the 16-byte ABI alignment.
-    _reserved: u64,
+    _reserved: u32,
 }
 
 // SAFETY: `TrapFrame` and every following field are integer-only, the explicit
@@ -59,7 +66,10 @@ const _: () = {
         offset_of!(UserContext, kernel_stack_pointer)
             == size_of::<TrapFrame>() + 2 * size_of::<u64>()
     );
-    assert!(offset_of!(UserContext, _reserved) == size_of::<TrapFrame>() + 3 * size_of::<u64>());
+    assert!(offset_of!(UserContext, pkru) == size_of::<TrapFrame>() + 3 * size_of::<u64>());
+    assert!(
+        offset_of!(UserContext, _reserved) == size_of::<TrapFrame>() + 3 * size_of::<u64>() + 4
+    );
     assert!(size_of::<UserContext>() == size_of::<TrapFrame>() + 4 * size_of::<u64>());
 };
 
@@ -84,6 +94,7 @@ impl UserContext {
             fs_base: 0,
             gs_base: 0,
             kernel_stack_pointer: 0,
+            pkru: 0,
             _reserved: 0,
         }
     }
@@ -120,6 +131,16 @@ impl UserContext {
     /// Sets the TLS area.
     pub const fn set_tls(&mut self, tls_area: usize) {
         self.fs_base = tls_area as _;
+    }
+
+    /// Returns the user's protection-key rights word (`PKRU`).
+    pub const fn pkru(&self) -> u32 {
+        self.pkru
+    }
+
+    /// Sets the user's protection-key rights word (`PKRU`).
+    pub const fn set_pkru(&mut self, pkru: u32) {
+        self.pkru = pkru;
     }
 
     /// Returns whether this register image can be restored as an interruptible
@@ -166,8 +187,17 @@ impl UserContext {
             "raw user entry requires the prepared IRQ-off boundary"
         );
         super::local_state::install_current_user_tls(self.fs_base as _, self.gs_base as _);
+        // Hand the user's protection-key rights back before ring 3: the kernel
+        // itself runs with `PKRU = 0` so its copies into user pages cannot
+        // trip a key the task armed.
+        crate::asm::write_pkru(self.pkru);
 
         unsafe { enter_user(self) };
+
+        // Park the user's PKRU in the trap image and drop to full access for
+        // the kernel until the next return to ring 3.
+        self.pkru = crate::asm::read_pkru();
+        crate::asm::write_pkru(0);
 
         let vector = self.vector as u8;
 
@@ -261,10 +291,12 @@ pub(super) fn init_syscall() {
         fn syscall_entry();
     }
 
-    assert!(
-        !Cr4::read().contains(Cr4Flags::FSGSBASE),
-        "LinuxCurrent user TLS requires trapping all FS/GS base changes"
-    );
+    // `CR4.FSGSBASE` is left at whatever boot enabled and must not be assumed
+    // either way here: modern runtimes (V8 15.x in Chromium 152, Go) execute
+    // `RDGSBASE`/`RDFSBASE` from ring 3 and take `#UD` when the bit is clear,
+    // while the kernel's own TLS writes go through `WRMSR IA32_FS_BASE`, which
+    // works in both configurations. Enabling the bit is therefore a pure
+    // capability the boot path turns on when CPUID reports FSGSBASE.
     super::local_state::initialize_cpu_user_tls();
     LStar::write(x86_64::VirtAddr::new_truncate(
         syscall_entry as *const () as usize as _,

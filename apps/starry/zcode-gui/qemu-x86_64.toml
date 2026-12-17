@@ -1,0 +1,53 @@
+args = [
+    "-m",
+    "2G",
+    "-cpu",
+    "max",
+    # virtio-gpu is the scanout the GUI probe renders into (weston's DRM
+    # backend + pixman); the input devices let a recording drive the page.
+    # The tablet is the absolute pointer (virtio-mouse only reports relative
+    # motion, which QMP cannot inject without a host UI backend).
+    "-device",
+    "virtio-gpu-pci,id=gpu0",
+    "-device",
+    "virtio-keyboard-pci",
+    "-device",
+    "virtio-mouse-pci",
+    "-device",
+    "virtio-tablet-pci",
+    # No host display: the smoke runs headless and checks the guest itself.
+    "-display",
+    "none",
+    "-serial",
+    "stdio",
+    "-device",
+    "nvme,drive=disk0,serial=tgoskits,max_ioqpairs=64,msix_qsize=65",
+    "-drive",
+    "id=disk0,if=none,format=raw,file=${workspace}/target/axbuild/rootfs/rootfs-x86_64-zcode-gui.img",
+    "-device",
+    "virtio-net-pci,netdev=net0",
+    "-netdev",
+    "user,id=net0",
+    # QMP is used by the local screen recording (screendump + input events);
+    # build-rootfs.sh removes a stale socket before each boot.
+    "-qmp",
+    "unix:/tmp/zcode-gui-qmp.sock,server=on,wait=off",
+]
+uefi = true
+to_bin = true
+fail_regex = [
+    '(?i)\bpanic(?:ked)?\b',
+    '(?m)^TEST FAILED\s*$',
+]
+timeout = 2400
+
+[rootfs_preparation]
+mode = "app-owned"
+builder = "build-rootfs.sh"
+target_arch = "x86_64"
+
+[[shell_check_steps]]
+shell_prefix = "root@starry:"
+shell_cmd = "sh /usr/bin/run_gui_smoke.sh"
+success_regex = ['(?m)^TEST PASSED\s*$']
+timeout = 2100

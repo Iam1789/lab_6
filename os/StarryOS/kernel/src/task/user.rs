@@ -6,7 +6,7 @@ use ax_runtime::{
     },
     thread::UserExecutionContext,
 };
-use starry_signal::{FPE_INTDIV, SEGV_ACCERR, SEGV_MAPERR, SignalInfo, Signo};
+use starry_signal::{FPE_INTDIV, SEGV_ACCERR, SEGV_MAPERR, SEGV_PKUERR, SignalInfo, Signo};
 use syscalls::Sysno;
 
 #[cfg(target_arch = "loongarch64")]
@@ -36,7 +36,14 @@ fn handle_user_page_fault(
     // are SIGBUS/BUS_ADRERR on Linux; collapsing them into SIGSEGV makes mmap'd
     // databases and runtimes mis-handle truncation.  A transient eviction
     // conflict is left retryable and does not publish a signal.
-    let signal = {
+    // A protection-key violation is reported with the page present and the
+    // VMA permitting the access: the thread's PKRU is what denied it. The
+    // address-space fault path would see nothing to resolve and report
+    // `Handled`, retrying the faulting instruction forever. Deliver the
+    // Linux-compatible SIGSEGV/SEGV_PKUERR instead.
+    let signal = if flags.contains(PageFaultFlags::PROTECTION_KEY) {
+        Some((Signo::SIGSEGV, SEGV_PKUERR))
+    } else {
         let Ok(aspace) = thread.proc_data.pin_aspace() else {
             return;
         };

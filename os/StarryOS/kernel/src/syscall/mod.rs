@@ -114,6 +114,26 @@ ax_tracepoint::define_event_trace!(
     })
 );
 
+/// Allocates a protection key for `pkey_alloc(2)`.
+///
+/// Linux reserves key 0 for the default protection domain and only ever hands
+/// out 1..=PKEY_LAST. The kernel does not program PTE key bits yet, so
+/// `pkey_mprotect` is a plain `mprotect`; handing back a key in 1..=15 keeps a
+/// caller's PKRU (which then only denies that key) from ever matching a page
+/// and lets programs that treat a failed allocation as fatal keep running.
+fn pkey_alloc() -> crate::StarryResult<isize> {
+    use core::sync::atomic::{AtomicU8, Ordering};
+
+    static NEXT: AtomicU8 = AtomicU8::new(1);
+    const PKEY_MAX: u8 = 15;
+
+    let key = NEXT.fetch_add(1, Ordering::Relaxed);
+    if key > PKEY_MAX {
+        return Err(Errno::ENOSPC.into());
+    }
+    Ok(key as isize)
+}
+
 /// Dispatches one syscall with the scheduler-owned current task capability.
 ///
 /// The user-thread entry keeps this strong reference alive for its entire
@@ -885,6 +905,18 @@ pub fn handle_syscall(
         ),
         Sysno::munmap => sys_munmap(current, uctx.arg0(), uctx.arg1() as _),
         Sysno::mprotect => sys_mprotect(current, uctx.arg0(), uctx.arg1() as _, uctx.arg2() as _),
+        // Memory protection keys (PKU): Chromium's PartitionAlloc treats a
+        // failing pkey_alloc as a fatal CHECK. But handing out the *default*
+        // key (0) is worse: Chromium then arms PKRU for key 0, which denies
+        // every ordinary user page and causes a cascade of spurious SIGSEGV.
+        // Linux never returns 0 from pkey_alloc, so allocate a real key in
+        // 1..=15 while keeping pkey_mprotect a plain mprotect: no page ever
+        // gets that key, so the PKRU the task writes restricts nothing.
+        Sysno::pkey_alloc => pkey_alloc(),
+        Sysno::pkey_free => Ok(0),
+        Sysno::pkey_mprotect => {
+            sys_mprotect(current, uctx.arg0(), uctx.arg1() as _, uctx.arg2() as _)
+        }
         Sysno::mincore => sys_mincore(
             current,
             uctx.arg0() as _,

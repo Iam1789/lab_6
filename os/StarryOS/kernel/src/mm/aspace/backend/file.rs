@@ -30,7 +30,7 @@ use super::{
     },
     FaultMaterialization, FaultPteSnapshot, MappingExecution, MappingFileInfo, MappingOperation,
     PopulateRequest, PreparedPteOwner, ProviderPublication, PteMaterialization, RssKind,
-    occupied_leaf_ranges, pages_in,
+    collect_occupied_leaves, pages_in,
 };
 use crate::{StarryError, StarryResult, sync::Mutex};
 
@@ -903,12 +903,16 @@ impl MappingExecution for FileBackend {
         pt: &mut PageTable,
     ) -> StarryResult {
         let provider_rollback = !context.backend_owners_deferred();
-        for (addr, expected_size) in occupied_leaf_ranges(range, pt)? {
+        // Walk occupied leaves instead of `query`: `mprotect(PROT_NONE)` keeps a
+        // leaf (and its frame ownership) with its access bits cleared, which
+        // `query` reports as `NotMapped`.  Such a leaf still has to be cleared
+        // here or the PTE outlives the MappingSlot detached afterwards.
+        for (addr, expected_size, expected_paddr) in
+            collect_occupied_leaves(range, pt, |vaddr, page_size, paddr, _present| {
+                (vaddr, page_size, paddr)
+            })?
+        {
             if expected_size != PAGE_SIZE_4K {
-                return Err(StarryError::BadState);
-            }
-            let (expected_paddr, _, page_size) = pt.query(addr)?;
-            if page_size != expected_size {
                 return Err(StarryError::BadState);
             }
             // A deferred unmap is owned by the outer address-space receipt:

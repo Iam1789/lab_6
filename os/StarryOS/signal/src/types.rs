@@ -21,6 +21,9 @@ pub const SI_USER: i32 = 0;
 pub const SEGV_MAPERR: i32 = 1;
 /// `si_code` for SIGSEGV: invalid permissions for mapped object.
 pub const SEGV_ACCERR: i32 = 2;
+/// `si_code` for SIGSEGV: protection-key violation (`PKRU` denied the page).
+/// Linux value from `include/uapi/asm-generic/siginfo.h`.
+pub const SEGV_PKUERR: i32 = 4;
 /// `si_code` for SIGFPE: integer divide by zero (x86 `#DE`). Linux value from
 /// include/uapi/asm-generic/siginfo.h; HotSpot's x86 SIGFPE handler keys on this
 /// to turn an `idiv`-by-zero into a Java `ArithmeticException`.

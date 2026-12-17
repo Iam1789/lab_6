@@ -81,6 +81,12 @@ ax-runtime = { workspace = true, features = [
     "input",
     "ipi",
     "vsock",
+    # `/dev/dri/card0` presents frames through `ax_display` (see
+    # `pseudofs/dev/card0.rs::present_fb`). Without this feature axruntime never
+    # calls `ax_display::init_display`, `has_display()` stays false, and every
+    # KMS commit silently skips the scanout update — the compositor runs but the
+    # host only ever sees a black framebuffer.
+    "display",
 ] }
 ax-std = { workspace = true, default-features = false, features = [
     "alloc",
