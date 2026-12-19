@@ -10,6 +10,7 @@ on:
       - "memory/**"
       - "apps/starry/node-lang/**"
       - "apps/starry/zcode-lang/**"
+      - "apps/starry/zcode-gui/**"
       - "scripts/**"
       - "xtask/**"
       - "Cargo.toml"
@@ -25,6 +26,7 @@ on:
       - "memory/**"
       - "apps/starry/node-lang/**"
       - "apps/starry/zcode-lang/**"
+      - "apps/starry/zcode-gui/**"
       - "scripts/**"
       - "xtask/**"
       - "Cargo.toml"
@@ -36,7 +38,7 @@ on:
   workflow_dispatch:
     inputs:
       zcode_gui:
-        description: "Also run the x86_64 ZCode GUI smoke (weston + Electron); needs the prebuilt GUI guest rootfs"
+        description: "Also run the x86_64 official ZCode Desktop GUI + DeepSeek API smoke; needs the official GUI guest rootfs image"
         type: boolean
         default: false
 
@@ -89,5 +91,6 @@ jobs:
       fail_fast: false
       save_cache: true
     secrets:
-      # Feeds the DeepSeek personal provider baked into the ZCode smoke image.
+      # Feeds the DeepSeek personal provider baked into the ZCode zcode-lang and
+      # official ZCode Desktop GUI smoke images.
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}

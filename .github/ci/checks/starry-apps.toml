@@ -15,14 +15,15 @@ export NODE_APK_MIRROR="${NODE_APK_MIRROR:-https://dl-cdn.alpinelinux.org/alpine
 cargo xtask starry app qemu -t zcode-lang --arch x86_64
 '''
 
-# Opt-in GUI gate (workflow_dispatch input `zcode_gui`).  Boots the kernel with
-# virtio-gpu, runs weston on the DRM output, starts the Electron probe app and
-# requires the page to load and the renderer to survive the post-load settle
-# window.  Needs the prebuilt GUI guest rootfs (see
-# apps/starry/zcode-gui/build-rootfs.sh for the sources it accepts).
+# Opt-in official Desktop GUI gate (workflow_dispatch input `zcode_gui`).
+# Boots the kernel with virtio-gpu, runs weston on the DRM output, launches the
+# official ZCode Desktop app (/opt/zcode-desktop), drives it over CDP and
+# verifies a real DeepSeek API turn (agent writes a file + replies DONE).
+# Needs the prebuilt official GUI guest rootfs (with /opt/zcode-desktop; see
+# apps/starry/zcode-gui/build-rootfs.sh) and DEEPSEEK_API_KEY in the workflow.
 [[check]]
 id = "starry-app-zcode-gui-x86-64"
-name = "QEMU x86_64 · ZCode GUI smoke (weston + Electron)"
+name = "QEMU x86_64 · ZCode Desktop official GUI + DeepSeek API smoke"
 cache_key = "starry-apps-zcode-gui-x86_64"
 apk_region = "us"
 container_preflight = "qemu-user"

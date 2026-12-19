@@ -1,12 +1,15 @@
 args = [
     "-m",
-    "2G",
+    "3G",
+    "-smp",
+    "4",
     "-cpu",
     "max",
-    # virtio-gpu is the scanout the GUI probe renders into (weston's DRM
-    # backend + pixman); the input devices let a recording drive the page.
-    # The tablet is the absolute pointer (virtio-mouse only reports relative
-    # motion, which QMP cannot inject without a host UI backend).
+    # virtio-gpu is the scanout the official ZCode Desktop window renders into
+    # (weston's DRM backend + pixman); 4 vCPUs keep the TCG Electron startup
+    # within the CI time budget. The input devices let a recording drive the
+    # window; the tablet is the absolute pointer (virtio-mouse only reports
+    # relative motion, which QMP cannot inject without a host UI backend).
     "-device",
     "virtio-gpu-pci,id=gpu0",
     "-device",
@@ -48,6 +51,6 @@ target_arch = "x86_64"
 
 [[shell_check_steps]]
 shell_prefix = "root@starry:"
-shell_cmd = "sh /usr/bin/run_gui_smoke.sh"
+shell_cmd = "sh /usr/bin/run_official_gui_smoke.sh"
 success_regex = ['(?m)^TEST PASSED\s*$']
 timeout = 2100

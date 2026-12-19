@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "config": {
+    "providerOrder": [],
+    "providerConfigRules": {
+      "providerRules": [
+        {
+          "providerId": "deepseek",
+          "providerName": "DeepSeek",
+          "config": {
+            "group": "standard-personal",
+            "access": {
+              "type": "api-key",
+              "apiKey": "__DEEPSEEK_API_KEY__"
+            },
+            "api": {
+              "type": "openai-chat-completions",
+              "baseUrl": "https://api.deepseek.com"
+            },
+            "personalModelIds": [
+              "deepseek-chat"
+            ]
+          }
+        }
+      ]
+    },
+    "modelConfigRules": {
+      "providerModelRules": [
+        {
+          "modelId": "deepseek-chat",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "requiresMfjsToolSchema": false,
+              "contextWindow": 64000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "outputFormat": {
+                "supportsText": true
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false,
+              "supportsMidConversationSystem": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": [
+                  "disabled"
+                ],
+                "map": "{}"
+              },
+              "maxOutputTokens": {
+                "max": 8192,
+                "map": "{\"max_tokens\":maxOutputTokens}"
+              }
+            }
+          },
+          "providerId": "deepseek"
+        }
+      ],
+      "manualProviderModelRules": []
+    },
+    "defaultModelSelection": {
+      "providerId": "deepseek",
+      "modelId": "deepseek-chat"
+    }
+  }
+}
